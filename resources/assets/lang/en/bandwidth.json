@@ -17,6 +17,7 @@
   },
   "billing": {
     "USAGE": "You have used {{ used }} out of {{ max }} since {{ since }}.",
+    "UNMETERED": "This port is unmetered: it has no bandwidth limit.",
     "type": {
       "ingress": "Only ingress traffic (arriving at your server) counts towards this limit.",
       "egress": "Only egress traffic (leaving your server) counts towards this limit."
