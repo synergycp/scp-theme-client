@@ -107,6 +107,7 @@
       var billing = bandwidth.billing;
       var data = usageData.length ? usageData[0] : null;
       billing.isActive = data && 'used' in data;
+      billing.isLoaded = true;
       if (!billing.isActive) {
         return false;
       }
