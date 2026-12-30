@@ -1,10 +1,15 @@
-var path = require("path"),
+var fs = require("fs"),
   gulp = require("gulp"),
   ngGulp = require("scp-ng-gulp")(require("gulp"));
 ($ = require("gulp-load-plugins")()),
   (browserSync = require("browser-sync").create()),
-  (reload = browserSync.reload),
-  (PluginError = $.util.PluginError);
+  (reload = browserSync.reload);
+
+var fancyLog = require("fancy-log");
+var colors = require("ansi-colors");
+var cssnano = require("cssnano");
+// gulp 5 no longer keeps the order of the globs passed to gulp.src.
+var keepGlobOrder = ngGulp.require("util").keepGlobOrder;
 
 var createVersions = ngGulp.require("create-versions")();
 
@@ -81,11 +86,10 @@ var filter = {
   css: makeCssFilter,
 };
 
-var cssnanoOpts = {
-  safe: true,
-  discardUnused: false, // no remove @font-face
-  reduceIdents: false, // no change on @keyframes names
-};
+// cssnano's default preset is safe (no discardUnused / reduceIdents).
+function minifyCss() {
+  return $.postcss([cssnano()]);
+}
 
 //---------------
 // TASKS
@@ -96,24 +100,22 @@ exports["scripts:app"] = function () {
   log("Building scripts..");
   // Minify and copy all JavaScript (except vendor scripts)
   return gulp
-    .src(source.scripts)
-    .pipe($.jsvalidate())
-    .on("error", handleError)
-    .pipe($.if(useSourceMaps, $.sourcemaps.init({ loadMaps: true })))
+    .src(source.scripts, { sourcemaps: useSourceMaps })
+    .pipe(keepGlobOrder(source.scripts))
     .pipe($.concat("app.js"))
-    .pipe($.ngAnnotate())
+    .pipe($.ngAnnotatePatched())
     .on("error", handleError)
     .pipe(
       $.if(
         isProduction,
         $.uglify({
-          preserveComments: "some",
+          module: false,
+          output: { comments: "some" },
         })
       )
     )
     .on("error", handleError)
-    .pipe($.if(useSourceMaps, $.sourcemaps.write("./")))
-    .pipe(gulp.dest(build.scripts))
+    .pipe(gulp.dest(build.scripts, { sourcemaps: useSourceMaps && "." }))
     .pipe(
       reload({
         stream: true,
@@ -129,25 +131,19 @@ gulp.task("vendor:base", function () {
 
   return (
     gulp
-      .src(vendor.base.source, { follow: true })
+      .src(vendor.base.source, { follow: true, sourcemaps: useSourceMaps })
+      .pipe(keepGlobOrder(vendor.base.source))
       .pipe($.expectFile(vendor.base.source))
       .pipe(jsFilter)
-      .pipe(
-        $.if(
-          useSourceMaps,
-          $.sourcemaps.init({ loadMaps: true, largeFile: true })
-        )
-      )
       .pipe($.concat(vendor.base.js))
       //TODO (breaks) .pipe($.if(isProduction, $.uglify(vendorUglifyOpts)))
-      .pipe($.if(useSourceMaps, $.sourcemaps.write("./")))
-      .pipe(gulp.dest(build.scripts))
-      .pipe(jsFilter.restore())
+      .pipe(gulp.dest(build.scripts, { sourcemaps: useSourceMaps && "." }))
+      .pipe(jsFilter.restore)
       .pipe(cssFilter)
       .pipe($.concat(vendor.base.css))
-      .pipe($.if(isProduction, $.cssnano(cssnanoOpts)))
+      .pipe($.if(isProduction, minifyCss()))
       .pipe(gulp.dest(build.styles))
-      .pipe(cssFilter.restore())
+      .pipe(cssFilter.restore)
       .pipe(
         reload({
           stream: true,
@@ -172,14 +168,15 @@ gulp.task("vendor:app", function (done) {
       .src(vendor.app.source, {
         base: "./",
         follow: true,
+        encoding: false,
       })
       .pipe($.expectFile(vendor.app.source))
       .pipe(jsFilter)
       //  .pipe($.if(isProduction, $.uglify(vendorUglifyOpts)))
-      .pipe(jsFilter.restore())
+      .pipe(jsFilter.restore)
       .pipe(cssFilter)
-      .pipe($.if(isProduction, $.cssnano(cssnanoOpts)))
-      .pipe(cssFilter.restore())
+      .pipe($.if(isProduction, minifyCss()))
+      .pipe(cssFilter.restore)
       .pipe(gulp.dest(vendor.app.dest))
       .pipe(
         reload({
@@ -209,6 +206,7 @@ gulp.task("vendor:exports", function (done) {
         cwd: exp.dirname,
         base: exp.dirname,
         follow: true,
+        encoding: false,
       };
 
       return (
@@ -218,10 +216,10 @@ gulp.task("vendor:exports", function (done) {
           .pipe($.rename(addPrefixFolder.bind(null, exp.name)))
           .pipe(jsFilter)
           //  .pipe($.if(isProduction, $.uglify(vendorUglifyOpts)))
-          .pipe(jsFilter.restore())
+          .pipe(jsFilter.restore)
           .pipe(cssFilter)
-          //  .pipe($.if(isProduction, $.cssnano(cssnanoOpts)))
-          .pipe(cssFilter.restore())
+          //  .pipe($.if(isProduction, minifyCss()))
+          .pipe(cssFilter.restore)
           .pipe(gulp.dest(vendor.app.dest))
           .pipe(
             reload({
@@ -277,7 +275,7 @@ gulp.task("templates:index", function () {
 
 exports["assets:raw"] = () =>
   gulp
-    .src(source.assets)
+    .src(source.assets, { encoding: false })
     .pipe(gulp.dest(build.assets))
     .pipe(
       reload({
@@ -308,15 +306,11 @@ gulp.task("clean", function (done) {
     vendor.app.dest
   );
 
-  log("Cleaning: " + $.util.colors.blue(delconfig));
-  // force: clean files outside current directory
-  del(
-    delconfig,
-    {
-      force: true,
-    },
-    done
-  );
+  log("Cleaning: " + colors.blue(delconfig));
+  delconfig.forEach(function (dir) {
+    fs.rmSync(dir, { recursive: true, force: true });
+  });
+  done();
 });
 
 gulp.task("create-versions", createVersions);
@@ -400,7 +394,7 @@ function handleError(err) {
 
 // log to console using
 function log(msg) {
-  $.util.log($.util.colors.blue(msg));
+  fancyLog(colors.blue(msg));
 }
 
 function makeJsFilter() {
