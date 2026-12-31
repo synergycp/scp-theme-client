@@ -85,6 +85,7 @@
         var accessData = !access ? null : {
           client: {
             id: access.client.id,
+            email: access.client.email,
           },
           pxe: access.pxe,
           ipmi: access.ipmi,

@@ -102,6 +102,7 @@
       return modal.$close(!modal.access.client ? null : {
         client: {
           id: modal.access.client.id,
+          email: modal.access.client.email,
         },
         pxe: modal.access.pxe,
         ipmi: modal.access.ipmi,
